@@ -107,7 +107,7 @@ Run `phonectl doctor` first. It tells you which link is broken.
 | No Developer Mode switch | Run `phonectl doctor --fix`; the switch appears under Settings › Privacy & Security |
 | Disk image install fails | The server installs the developer disk image on first connect and downloads it from GitHub; check the network or proxy, then `phonectl restart` |
 | Taps do nothing | Needs iOS 27+; keep the screen on and unlocked |
-| Wi-Fi link drops | A locked phone leaves the network for up to minutes at a time. Unlock it and wait a few seconds |
+| Wi-Fi link drops | A locked phone leaves the network for up to minutes at a time. Unlock it and wait a few seconds. If it stays away, turn off any VPN on the phone and pair again without a cable: Xcode 27's Device Hub > **+** > **Pair Nearby Device**, then on the phone Settings > Privacy & Security > Developer Mode > pair with your Mac |
 | Clients cannot connect | `phonectl restart`, then check `~/Library/Logs/phonectl.error.log`. A 401 means the client's token differs from `~/.config/phonectl/token` |
 
 ## Security

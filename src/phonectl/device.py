@@ -302,7 +302,10 @@ class Device:
                     # explains a phone that is on Wi-Fi only.
                     raise ConnectionError(
                         f"phone not found (Wi-Fi: {native_error}; USB: {e}). Over Wi-Fi a locked "
-                        "phone keeps dropping off the network: unlock it and wait a few seconds"
+                        "phone keeps dropping off the network: unlock it and wait a few seconds. If it "
+                        "stays away, turn off any VPN on the phone, then pair it again without a cable: "
+                        "Xcode 27's Device Hub > + > Pair Nearby Device, and on the phone Settings > "
+                        "Privacy & Security > Developer Mode > pair with this Mac"
                     ) from e
                 self.transport = "userspace"
                 if hasattr(rsd, "close"):
