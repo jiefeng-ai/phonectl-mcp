@@ -334,12 +334,14 @@ async def _doctor(fix: bool) -> int:
         r.fail(f"the server at {url} did not answer ({e!r})",
                "Check the token and that the port is not used by another program.")
         return 1
-    if "phone: connected" in status:
+    # The line itself: a client's name in the "use:" line may contain anything.
+    phone = next((l for l in status.splitlines() if l.startswith("phone: ")), "")
+    if phone.startswith("phone: connected"):
         r.ok(f"server at {url} reaches the phone" + ("" if usb else " over Wi-Fi"))
         if not usb:
             r.warn("trust, Developer Mode and the disk image were not checked: they need the cable",
                    "Plug in the cable and run doctor again to check them.")
-    elif "phone: " not in status:  # the status call itself failed
+    elif not phone:  # the status call itself failed
         r.fail("the server did not report the phone:\n        " + status.replace("\n", "\n        "),
                f"See {LOG_DIR / 'phonectl.error.log'}, then `phonectl restart`.")
     elif not usb:
@@ -347,7 +349,7 @@ async def _doctor(fix: bool) -> int:
 
         r.fail("the phone is neither on USB nor reachable over Wi-Fi:\n        " + status.replace("\n", "\n        "),
                "Connect it with a data cable (not charge-only) and unlock it. For Wi-Fi, keep the phone "
-               "and the Mac on the same network." + ("" if WIFI_HELP in status else f" {WIFI_HELP}."))
+               "and the Mac on the same network." + ("" if WIFI_HELP in phone else f" {WIFI_HELP}."))
     else:
         r.fail("the server is up but cannot reach the phone:\n        " + status.replace("\n", "\n        "),
                "Replug the cable, unlock the phone, then `phonectl restart`.")

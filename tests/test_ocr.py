@@ -5,6 +5,7 @@ import threading
 import time
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from phonectl import cli, ocr, server
 from phonectl.device import WIFI_HELP
@@ -98,7 +99,65 @@ def test_call_that_waited_in_line_answers_in_time_and_the_next_joins_the_rebuild
     assert phone.rebuilds == 1
 
 
+def test_nothing_is_tapped_after_a_rebuild(phone, monkeypatch):
+    taps = []
+
+    async def tap(*a):
+        taps.append(a)
+
+    monkeypatch.setattr(server, "_do_tap", tap)
+    phone.finish.set()
+    with pytest.raises(ToolError, match="nothing was tapped"):
+        asyncio.run(server.mcp.call_tool("tap_text", {"text": "after", "screenshot": False}))
+    assert taps == []
+    asyncio.run(server.mcp.call_tool("tap_text", {"text": "after", "screenshot": False}))
+    assert len(taps) == 1
+
+
+def test_failure_after_the_call_answered_reaches_the_next_call(phone, monkeypatch):
+    def fail(png):
+        phone.rebuilds += 1
+        raise RuntimeError(f"exit status 37 ({phone.rebuilds})")
+
+    monkeypatch.setattr(server, "rebuild_model_cache", fail)
+
+    async def calls():
+        server._asked.set(time.monotonic() - server.REBUILD_ANSWER_S)
+        with pytest.raises(RuntimeError, match="being rebuilt"):
+            await server._read_lines()
+        await asyncio.wait({server._rebuild})
+        for n in (1, 2):  # the one it missed, then one of its own
+            server._asked.set(time.monotonic())
+            with pytest.raises(RuntimeError, match=rf"exit status 37 \({n}\)"):
+                await server._read_lines()
+
+    asyncio.run(calls())
+
+
+def test_call_gets_the_result_of_the_rebuild_it_waited_for(phone, monkeypatch):
+    def fail(png):
+        phone.finish.wait(10)
+        raise RuntimeError("exit status 37")
+
+    monkeypatch.setattr(server, "rebuild_model_cache", fail)
+
+    async def calls():
+        first = asyncio.create_task(server._read_lines())
+        while server._rebuild is None:
+            await asyncio.sleep(0.01)
+        # Another call replaces the rebuild in the moment between its end and first going on.
+        newer = asyncio.get_running_loop().create_future()
+        server._rebuild.add_done_callback(lambda _: setattr(server, "_rebuild", newer))
+        phone.finish.set()
+        with pytest.raises(RuntimeError, match="exit status 37"):
+            await first
+        assert server._rebuild is newer
+
+    asyncio.run(calls())
+
+
 @pytest.mark.parametrize("status, headline, help_shown", [
+    ("use: in use by phone: connected\nphone: unavailable (timed out)", "neither on USB nor reachable", 1),
     ("server: x\nphone: unavailable (timed out)", "neither on USB nor reachable", 1),
     (f"server: x\nphone: unavailable (phone not found. {WIFI_HELP})", "neither on USB nor reachable", 1),
     ("FileNotFoundError: lsof", "the server did not report the phone", 0),

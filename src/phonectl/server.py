@@ -92,7 +92,9 @@ def _unlist(key: tuple[str, str], flag: asyncio.Event) -> None:
 _caller: ContextVar[Client] = ContextVar("phonectl_caller")
 # When the running call was made, before it waited in line (see REBUILD_ANSWER_S).
 _asked: ContextVar[float] = ContextVar("phonectl_asked")
-# The OCR model rebuild under way, or the last one; shared by all calls.
+# Whether the running call waited for the OCR models to be rebuilt (see tap_text).
+_waited_for_rebuild: ContextVar[bool] = ContextVar("phonectl_waited_for_rebuild", default=False)
+# The OCR model rebuild under way, or the last one unless a call has had its result.
 _rebuild: Optional[asyncio.Task] = None
 
 
@@ -158,6 +160,7 @@ def _tool(kind: str):
                 _waiting.setdefault(key, []).append(gave_up)
                 asked = time.monotonic()
                 _asked.set(asked)
+                _waited_for_rebuild.set(False)
                 try:
                     async with arbiter.use(client, gave_up, pid=pid) as lease:
                         _unlist(key, gave_up)  # it has the phone: a cancel now ends nothing
@@ -284,17 +287,22 @@ async def _native_png() -> tuple[bytes, int, int]:
 
 async def _rebuild_models(png: bytes) -> None:
     """Rebuild the OCR models, or join the rebuild under way. It goes on if this call has to
-    answer first, so that calling again finds it further along or finished."""
+    answer first, so that calling again finds it further along or finished. One that failed after
+    its calls had answered is reported to the next call instead of being tried again unseen."""
     global _rebuild
-    if _rebuild is None or _rebuild.done():
+    _waited_for_rebuild.set(True)
+    if _rebuild is None or (_rebuild.done() and _rebuild.exception() is None):
         _rebuild = asyncio.create_task(asyncio.to_thread(rebuild_model_cache, png))
+    task = _rebuild  # another call may start the next one before this call goes on
     now = time.monotonic()
     left = _asked.get(now) + REBUILD_ANSWER_S - now
-    done, _ = await asyncio.wait({_rebuild}, timeout=max(left, 0))
-    if not done:
+    await asyncio.wait({task}, timeout=max(left, 0))
+    if not task.done():
         raise RuntimeError("macOS removed the text recognition models and they are being rebuilt, which takes "
                            "about 25 s; nothing was done. Call again now with the same arguments")
-    _rebuild.result()
+    if _rebuild is task:
+        _rebuild = None
+    task.result()
 
 
 async def _read_lines(find: str = "") -> list[dict]:
@@ -371,6 +379,11 @@ async def tap_text(text: str, timeout_s: float = 0, screenshot: bool = True,
     Text seen through a translucent bar (e.g. under a floating search field) takes no taps there:
     scroll it into the open first."""
     lines = await _wait_lines(text, timeout_s)
+    if _waited_for_rebuild.get():
+        # That took 20-odd seconds, in which the person may have taken the phone or the client
+        # given up on the call, neither of which stops a call that has the phone.
+        raise RuntimeError("the text recognition models had to be rebuilt first, and the screen may have "
+                           "changed meanwhile; nothing was tapped. Look at the screen, then call again")
     exact = [l for l in lines if l["t"].strip() == text.strip()]
     hits = exact or lines
     if len(hits) > 1:
