@@ -25,6 +25,7 @@ from pymobiledevice3.exceptions import (
     AlreadyMountedError,
     ConnectionTerminatedError,
     CoreDeviceError,
+    DeviceNotFoundError,
     NoDeviceConnectedError,
 )
 from pymobiledevice3.remote import native_tunnel, userspace_tunnel
@@ -56,6 +57,14 @@ from pymobiledevice3.services.mobile_image_mounter import (
 )
 
 log = logging.getLogger(__name__)
+
+# What to do about a phone that is not found over Wi-Fi; also in doctor and the README.
+WIFI_HELP = (
+    "Over Wi-Fi a locked phone keeps dropping off the network: unlock it and wait a few seconds. If it "
+    "stays away, turn off any VPN on the phone, then pair it again without a cable: Xcode 27's Device "
+    "Hub > + > Pair Nearby Device, and on the phone Settings > Privacy & Security > Developer Mode > "
+    "pair with this Mac"
+)
 
 # (usage_page, usage_code, hold_seconds), as used by pymobiledevice3's `hid button`.
 # Siri needs a long hold. Lock needs a short one: held 0.5 s it did nothing on iOS 27.2,
@@ -297,15 +306,11 @@ class Device:
                         )
                 except TimeoutError:
                     raise ConnectionError(f"userspace tunnel not up after {USERSPACE_TIMEOUT_S:.0f} s") from None
-                except NoDeviceConnectedError as e:
+                except (NoDeviceConnectedError, DeviceNotFoundError) as e:  # the latter with PHONECTL_UDID
                     # The userspace tunnel only knows USB, so the native error is the one that
                     # explains a phone that is on Wi-Fi only.
                     raise ConnectionError(
-                        f"phone not found (Wi-Fi: {native_error}; USB: {e}). Over Wi-Fi a locked "
-                        "phone keeps dropping off the network: unlock it and wait a few seconds. If it "
-                        "stays away, turn off any VPN on the phone, then pair it again without a cable: "
-                        "Xcode 27's Device Hub > + > Pair Nearby Device, and on the phone Settings > "
-                        "Privacy & Security > Developer Mode > pair with this Mac"
+                        f"phone not found (Wi-Fi: {native_error}; USB: {e}). {WIFI_HELP}"
                     ) from e
                 self.transport = "userspace"
                 if hasattr(rsd, "close"):

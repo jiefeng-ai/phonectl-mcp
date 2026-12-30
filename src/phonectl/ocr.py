@@ -5,7 +5,6 @@ Lines come back with their box centre and size in the image's pixels, origin top
 
 from __future__ import annotations
 
-import logging
 import os
 import subprocess
 import sys
@@ -18,11 +17,9 @@ from Foundation import NSData, NSMakeRange
 LANGUAGES = [s.strip() for s in os.environ.get("PHONECTL_OCR_LANGS", "zh-Hans,en-US").split(",") if s.strip()]
 REBUILD_TIMEOUT_S = 60.0  # recompiling the models took 21-25 s
 
-log = logging.getLogger(__name__)
-
 
 class ModelCacheError(RuntimeError):
-    """Vision cannot load its compiled models (e5rt, Apple's model runtime)."""
+    """Vision's compiled models are gone from disk; rebuild_model_cache brings them back."""
 
 
 def _utf16_len(s: str) -> int:
@@ -41,22 +38,14 @@ def _box(rect, width: int, height: int) -> dict:
     }
 
 
-def recognize(png: bytes, width: int, height: int, find: str = "") -> list[dict]:
-    """One dict per recognised line: {"t": text, "x": cx, "y": cy, "w": w, "h": h} in pixels.
-
-    With find, only lines containing it, and the box is that of find's first occurrence in the
-    line: Vision often joins neighbouring buttons into one line ("Cancel  OK"), whose centre
-    would fall between them.
-    """
-    try:
-        return _recognize(png, width, height, find)
-    except ModelCacheError as e:
-        log.warning("%s; rebuilding the model cache", e)
-        _rebuild_model_cache(png)
-        return _recognize(png, width, height, find)
+def _failure(err) -> RuntimeError:
+    """The exception for a Vision error. Only the one that deleting the cache files produces counts
+    as a lost cache: other e5rt errors (a busy Neural Engine, say) are not cured by a rebuild."""
+    kind = ModelCacheError if "e5rt_execution_stream_operation_create_precompiled" in str(err) else RuntimeError
+    return kind(f"text recognition failed: {err}")
 
 
-def _rebuild_model_cache(png: bytes) -> None:
+def rebuild_model_cache(png: bytes) -> None:
     """Have a new process recognise the screenshot, which recompiles Vision's models.
 
     macOS keeps them in ~/Library/Caches/<executable name>/com.apple.e5rt.e5bundlecache. When the
@@ -71,12 +60,18 @@ def _rebuild_model_cache(png: bytes) -> None:
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"rebuilding the text recognition models took over {REBUILD_TIMEOUT_S:.0f} s") from None
-    if done.returncode:
-        reason = done.stderr.decode(errors="replace").strip().splitlines()[-1:] or ["no output"]
-        raise RuntimeError(f"rebuilding the text recognition models failed: {reason[0]}")
+    if done.returncode:  # negative: killed by that signal
+        raise RuntimeError(f"rebuilding the text recognition models failed (exit status {done.returncode}): "
+                           + (done.stderr.decode(errors="replace").strip()[-500:] or "no output"))
 
 
-def _recognize(png: bytes, width: int, height: int, find: str = "") -> list[dict]:
+def recognize(png: bytes, width: int, height: int, find: str = "") -> list[dict]:
+    """One dict per recognised line: {"t": text, "x": cx, "y": cy, "w": w, "h": h} in pixels.
+
+    With find, only lines containing it, and the box is that of find's first occurrence in the
+    line: Vision often joins neighbouring buttons into one line ("Cancel  OK"), whose centre
+    would fall between them.
+    """
     with objc.autorelease_pool():
         data = NSData.dataWithBytes_length_(png, len(png))
         handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
@@ -86,8 +81,7 @@ def _recognize(png: bytes, width: int, height: int, find: str = "") -> list[dict
         req.setUsesLanguageCorrection_(False)
         ok, err = handler.performRequests_error_([req], None)
         if not ok:
-            error = ModelCacheError if "e5rt" in str(err) else RuntimeError
-            raise error(f"text recognition failed: {err}")
+            raise _failure(err)
         lines = []
         for obs in req.results() or []:
             cands = obs.topCandidates_(1)
@@ -108,5 +102,5 @@ def _recognize(png: bytes, width: int, height: int, find: str = "") -> list[dict
         return lines
 
 
-if __name__ == "__main__":  # run by _rebuild_model_cache
-    _recognize(sys.stdin.buffer.read(), 1, 1)
+if __name__ == "__main__":  # run by rebuild_model_cache
+    recognize(sys.stdin.buffer.read(), 1, 1)

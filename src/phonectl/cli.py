@@ -339,10 +339,15 @@ async def _doctor(fix: bool) -> int:
         if not usb:
             r.warn("trust, Developer Mode and the disk image were not checked: they need the cable",
                    "Plug in the cable and run doctor again to check them.")
+    elif "phone: " not in status:  # the status call itself failed
+        r.fail("the server did not report the phone:\n        " + status.replace("\n", "\n        "),
+               f"See {LOG_DIR / 'phonectl.error.log'}, then `phonectl restart`.")
     elif not usb:
+        from .device import WIFI_HELP
+
         r.fail("the phone is neither on USB nor reachable over Wi-Fi:\n        " + status.replace("\n", "\n        "),
                "Connect it with a data cable (not charge-only) and unlock it. For Wi-Fi, keep the phone "
-               "and the Mac on the same network, and see the phone line above.")
+               "and the Mac on the same network." + ("" if WIFI_HELP in status else f" {WIFI_HELP}."))
     else:
         r.fail("the server is up but cannot reach the phone:\n        " + status.replace("\n", "\n        "),
                "Replug the cable, unlock the phone, then `phonectl restart`.")

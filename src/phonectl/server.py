@@ -40,7 +40,7 @@ from . import __version__, logtrim
 from .arbiter import Abandoned, Arbiter, Client, Lease, StillWaiting, identify
 from .device import NORM_MAX, Device, InputUncertain
 from .keys import parse_key
-from .ocr import recognize
+from .ocr import ModelCacheError, rebuild_model_cache, recognize
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +50,9 @@ SCALE = int(os.environ.get("PHONECTL_SCALE", "3"))
 SETTLE_S = float(os.environ.get("PHONECTL_SETTLE", "0.6"))  # wait for animations before the after-shot
 POLL_S = 0.2  # pause between looks while waiting for text; a look (shot + OCR) itself takes longer
 JPEG_QUALITY = 80
+# A call waiting for the OCR models to be rebuilt answers by this long after it was made, time in
+# line included: below the shortest tool-call timeout of the clients (60 s, see arbiter.WAIT_S).
+REBUILD_ANSWER_S = 50.0
 HTTP_HOST = "127.0.0.1"  # never anything reachable from another machine
 HTTP_PORT = int(os.environ.get("PHONECTL_PORT", "47321"))
 TOKEN_PATH = Path(os.environ.get("PHONECTL_TOKEN_FILE", Path.home() / ".config/phonectl/token")).expanduser().resolve()
@@ -87,6 +90,10 @@ def _unlist(key: tuple[str, str], flag: asyncio.Event) -> None:
         _waiting.pop(key, None)
 # The client of the tool call being served (for status).
 _caller: ContextVar[Client] = ContextVar("phonectl_caller")
+# When the running call was made, before it waited in line (see REBUILD_ANSWER_S).
+_asked: ContextVar[float] = ContextVar("phonectl_asked")
+# The OCR model rebuild under way, or the last one; shared by all calls.
+_rebuild: Optional[asyncio.Task] = None
 
 
 # Failures whose message says everything; anything else is a bug here and is logged in full.
@@ -150,6 +157,7 @@ def _tool(kind: str):
                 gave_up = asyncio.Event()
                 _waiting.setdefault(key, []).append(gave_up)
                 asked = time.monotonic()
+                _asked.set(asked)
                 try:
                     async with arbiter.use(client, gave_up, pid=pid) as lease:
                         _unlist(key, gave_up)  # it has the phone: a cancel now ends nothing
@@ -274,10 +282,31 @@ async def _native_png() -> tuple[bytes, int, int]:
     return png, w, h
 
 
+async def _rebuild_models(png: bytes) -> None:
+    """Rebuild the OCR models, or join the rebuild under way. It goes on if this call has to
+    answer first, so that calling again finds it further along or finished."""
+    global _rebuild
+    if _rebuild is None or _rebuild.done():
+        _rebuild = asyncio.create_task(asyncio.to_thread(rebuild_model_cache, png))
+    now = time.monotonic()
+    left = _asked.get(now) + REBUILD_ANSWER_S - now
+    done, _ = await asyncio.wait({_rebuild}, timeout=max(left, 0))
+    if not done:
+        raise RuntimeError("macOS removed the text recognition models and they are being rebuilt, which takes "
+                           "about 25 s; nothing was done. Call again now with the same arguments")
+    _rebuild.result()
+
+
 async def _read_lines(find: str = "") -> list[dict]:
     """OCR lines in points (see ocr.recognize; with find, only lines containing it)."""
     png, w, h = await _native_png()
-    lines = await asyncio.to_thread(recognize, png, w, h, find)
+    try:
+        lines = await asyncio.to_thread(recognize, png, w, h, find)
+    except ModelCacheError as e:
+        log.warning("%s; rebuilding the model cache", e)
+        await _rebuild_models(png)
+        png, w, h = await _native_png()  # the rebuild took 20-odd seconds: the screen may have changed
+        lines = await asyncio.to_thread(recognize, png, w, h, find)
     for l in lines:
         for k in ("x", "y", "w", "h"):
             l[k] = round(l[k] / SCALE, 1)
