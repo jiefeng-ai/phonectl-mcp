@@ -107,7 +107,7 @@ phonectl setup claude-code    # 或者：codex、gemini（桌面版）、deepsee
 | 找不到「开发者模式」 | 运行 `phonectl doctor --fix`，「设置 › 隐私与安全性」里会出现开关 |
 | 磁盘镜像安装失败 | 服务第一次连上手机时会从 GitHub 下载并安装开发者磁盘镜像；检查网络或代理，再运行 `phonectl restart` |
 | 点了没反应 | 需要 iOS 27 及以上；保持屏幕亮着、不锁屏 |
-| Wi-Fi 连接断开 | 手机锁屏后会断断续续离开网络，一次可达几分钟。解锁后等几秒 |
+| Wi-Fi 连接断开 | 手机锁屏后会断断续续离开网络，一次可达几分钟。解锁后等几秒。还是连不上，就关掉手机上的 VPN，再不用线重新配对：Mac 上打开 Xcode 27 的 Device Hub › **+** › **Pair Nearby Device**，然后在手机的「设置 › 隐私与安全性 › 开发者模式」里和这台 Mac 配对 |
 | 客户端连不上 | `phonectl restart`，再看 `~/Library/Logs/phonectl.error.log`。返回 401 说明客户端的令牌和 `~/.config/phonectl/token` 不一致 |
 
 ## 安全
