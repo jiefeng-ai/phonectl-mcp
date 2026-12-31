@@ -30,7 +30,7 @@ An MCP server for screenshots, on-screen text, taps, swipes, typing, buttons, ap
 
 ## Requirements
 
-- A Mac with [uv](https://docs.astral.sh/uv/)
+- A Mac with [uv](https://docs.astral.sh/uv/): `curl -LsSf https://astral.sh/uv/install.sh | sh`, then open a new terminal
 - An iPhone on **iOS 27 or later**, with Developer Mode on
 - A USB data cable for the first setup. After that, Wi-Fi works too
 

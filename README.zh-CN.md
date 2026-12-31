@@ -30,7 +30,7 @@
 
 ## 需要什么
 
-- 一台装了 [uv](https://docs.astral.sh/uv/) 的 Mac
+- 一台装了 [uv](https://docs.astral.sh/uv/) 的 Mac。没装就运行 `curl -LsSf https://astral.sh/uv/install.sh | sh`，再开一个新终端
 - 一台 **iOS 27 或以上**的 iPhone，打开「开发者模式」
 - 一根 USB 数据线，首次设置时要用；之后走 Wi-Fi 也行
 
