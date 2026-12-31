@@ -45,6 +45,8 @@ phonectl doctor               # 检查数据线、信任、开发者模式、磁
 phonectl setup claude-code    # 或者：codex、gemini（桌面版）、deepseek-harness
 ```
 
+如果提示找不到 `phonectl`（用 Homebrew 装的 uv 常会这样），运行 `uv tool update-shell`，再开一个新终端。
+
 按 `setup` 的提示让 Agent 重新加载，再让它截一张手机屏幕试试。`setup` 把服务和令牌加进 Agent 的 MCP 配置，装上 `phonectl-scripts` skill，并给 Claude Code、Codex 和 Gemini 装一个钩子：Agent 这一轮结束就交还手机（Codex 会请你批准一次）。改动的文件先备份为 `<文件>.phonectl.bak`。
 
 也可以把下面这段话发给你的编程 Agent：

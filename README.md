@@ -45,6 +45,8 @@ phonectl doctor               # checks cable, trust, Developer Mode, disk image 
 phonectl setup claude-code    # or: codex, gemini (the desktop app), deepseek-harness
 ```
 
+If the shell cannot find `phonectl` (usual when uv came from Homebrew), run `uv tool update-shell` and open a new terminal.
+
 Reload the agent as `setup` says, then ask it for a screenshot of the phone. `setup` adds the server and its token to the agent's MCP config, the `phonectl-scripts` skill, and, for Claude Code, Codex and Gemini, a hook that frees the phone when the agent's turn ends (Codex asks you to approve it once). It backs up each file it changes as `<file>.phonectl.bak`.
 
 Or paste this to your coding agent:
